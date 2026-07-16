@@ -351,7 +351,7 @@ class Economy(commands.Cog):
         embed.description = "\n".join(lines)
         await ctx.send(embed=embed)
 
-    @commands.hybrid_command(name="kira", aliases=["bot", "about"])
+    @commands.command(name="kira", aliases=["bot", "about"])
     async def kira(self, ctx: commands.Context, *args):
         """Info bot Kira atau jalankan subcommand seperti `kira bj 100`."""
         if not args:
@@ -359,7 +359,7 @@ class Economy(commands.Cog):
             await ctx.send(
                 f"🤖 Nama bot: **Kira**\n"
                 f"Prefix aktif: `{prefix}` atau `.`\n"
-                f"Contoh: `kira bj 100`, `kira bj all`, `kira slot 100`"
+                f"Contoh: `kira bj 100`, `kira bj all`, `kira slot 100`, `kira cf all kepala`"
             )
             return
 
@@ -379,25 +379,17 @@ class Economy(commands.Cog):
 
         if subcommand in {"slot", "slots"}:
             if len(args) < 2:
-                await ctx.send("❌ Format: `kira slot 100`")
+                await ctx.send("❌ Format: `kira slot 100` atau `kira slot all`")
                 return
-            try:
-                bet = int(args[1])
-            except ValueError:
-                await ctx.send("❌ Taruhan slot harus angka.")
-                return
+            bet = args[1]
             await ctx.invoke(casino.slot, bet=bet)
             return
 
         if subcommand in {"cf", "coinflip", "koin"}:
             if len(args) < 3:
-                await ctx.send("❌ Format: `kira cf 100 kepala`")
+                await ctx.send("❌ Format: `kira cf 100 kepala` atau `kira cf all kepala`")
                 return
-            try:
-                bet = int(args[1])
-            except ValueError:
-                await ctx.send("❌ Taruhan coinflip harus angka.")
-                return
+            bet = args[1]
             choice = " ".join(args[2:])
             await ctx.invoke(casino.coinflip, bet=bet, choice=choice)
             return
