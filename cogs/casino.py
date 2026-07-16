@@ -59,6 +59,22 @@ class Casino(commands.Cog):
             return f"❌ Saldo tidak cukup. Kamu punya **{user['balance']:,}** 🪙"
         return None
 
+    def _resolve_bet_value(self, user: dict, bet_input: str, max_all: int | None = None) -> tuple[int | None, str | None]:
+        raw = str(bet_input).strip().lower()
+        if raw in ("all", "semua", "a"):
+            balance = int(user["balance"])
+            if balance <= 0:
+                return None, "❌ Saldo kamu kosong."
+            if max_all is not None:
+                return min(balance, max_all), None
+            return balance, None
+
+        try:
+            bet_amount = int(raw)
+        except ValueError:
+            return None, "❌ Gunakan angka, atau `all`/`semua`."
+        return bet_amount, None
+
     async def _animate_slot_result(self, ctx, final_embed: discord.Embed):
         message = await ctx.send(embed=discord.Embed(
             title="🎰 SLOT MACHINE",
@@ -121,10 +137,16 @@ class Casino(commands.Cog):
         await self._resolve_blackjack(interaction)
 
     @commands.hybrid_command(name="slot", aliases=["slots"])
-    async def slot(self, ctx: commands.Context, bet: int):
+    @app_commands.describe(bet="Jumlah taruhan (angka atau all/semua)")
+    async def slot(self, ctx: commands.Context, bet: str):
         """Main mesin slot dengan animasi."""
         user = db.get_user(ctx.author.id)
-        error = self._validate_bet(user, bet)
+        bet_amount, error = self._resolve_bet_value(user, bet)
+        if error:
+            await ctx.send(error)
+            return
+
+        error = self._validate_bet(user, bet_amount)
         if error:
             await ctx.send(error)
             return
@@ -146,8 +168,8 @@ class Casino(commands.Cog):
         elif reels[0] == reels[1] or reels[1] == reels[2]:
             payout_mult = 0.5
 
-        winnings = int(bet * payout_mult) if payout_mult > 0 else 0
-        net = winnings - bet
+        winnings = int(bet_amount * payout_mult) if payout_mult > 0 else 0
+        net = winnings - bet_amount
 
         boosts = consume_lucky(user) if lucky > 0 else user["active_boosts"]
         db.update_user(ctx.author.id, active_boosts=boosts)
@@ -165,17 +187,23 @@ class Casino(commands.Cog):
         embed = discord.Embed(title="🎰 SLOT MACHINE", color=color)
         embed.description = f"```\n[ {reels[0]} | {reels[1]} | {reels[2]} ]\n```"
         embed.add_field(name="Hasil", value=result, inline=True)
-        embed.add_field(name="Taruhan", value=f"{bet:,} 🪙", inline=True)
+        embed.add_field(name="Taruhan", value=f"{bet_amount:,} 🪙", inline=True)
         if winnings > 0:
             embed.add_field(name="Kemenangan", value=f"+{winnings:,} 🪙", inline=True)
         embed.add_field(name="Saldo", value=f"{user['balance']:,} 🪙", inline=False)
         await self._animate_slot_result(ctx, embed)
 
     @commands.hybrid_command(name="coinflip", aliases=["cf", "koin"])
-    async def coinflip(self, ctx: commands.Context, bet: int, choice: str):
+    @app_commands.describe(bet="Jumlah taruhan (angka atau all/semua)")
+    async def coinflip(self, ctx: commands.Context, bet: str, choice: str):
         """Lempar koin — pilih kepala atau ekor dengan animasi."""
         user = db.get_user(ctx.author.id)
-        error = self._validate_bet(user, bet)
+        bet_amount, error = self._resolve_bet_value(user, bet)
+        if error:
+            await ctx.send(error)
+            return
+
+        error = self._validate_bet(user, bet_amount)
         if error:
             await ctx.send(error)
             return
@@ -199,15 +227,15 @@ class Casino(commands.Cog):
         db.update_user(ctx.author.id, active_boosts=boosts)
 
         if result == player_choice:
-            db.add_balance(ctx.author.id, bet, "coinflip_win", f"Coinflip: {result}")
+            db.add_balance(ctx.author.id, bet_amount, "coinflip_win", f"Coinflip: {result}")
             title = "🎉 MENANG!"
             color = discord.Color.green()
-            msg = f"{emoji} **{result.upper()}**!\n🎉 Kamu menang **{bet:,}** 🪙!"
+            msg = f"{emoji} **{result.upper()}**!\n🎉 Kamu menang **{bet_amount:,}** 🪙!"
         else:
-            db.add_balance(ctx.author.id, -bet, "coinflip_lose", f"Coinflip: {result}")
+            db.add_balance(ctx.author.id, -bet_amount, "coinflip_lose", f"Coinflip: {result}")
             title = "💀 KALAH!"
             color = discord.Color.red()
-            msg = f"{emoji} **{result.upper()}**!\n💀 Kamu kalah **{bet:,}** 🪙!"
+            msg = f"{emoji} **{result.upper()}**!\n💀 Kamu kalah **{bet_amount:,}** 🪙!"
 
         user = db.get_user(ctx.author.id)
         embed = discord.Embed(title=title, color=color)
@@ -218,13 +246,18 @@ class Casino(commands.Cog):
 
     @commands.hybrid_command(name="roulette", aliases=["roul", "rl"])
     @app_commands.describe(
-        bet="Jumlah taruhan",
+        bet="Jumlah taruhan (angka atau all/semua)",
         pilihan="merah / hitam / hijau / atau angka 0-36",
     )
-    async def roulette(self, ctx: commands.Context, bet: int, pilihan: str):
+    async def roulette(self, ctx: commands.Context, bet: str, pilihan: str):
         """Main roulette — taruhan merah, hitam, hijau, atau angka."""
         user = db.get_user(ctx.author.id)
-        error = self._validate_bet(user, bet)
+        bet_amount, error = self._resolve_bet_value(user, bet)
+        if error:
+            await ctx.send(error)
+            return
+
+        error = self._validate_bet(user, bet_amount)
         if error:
             await ctx.send(error)
             return
@@ -295,13 +328,13 @@ class Casino(commands.Cog):
         db.update_user(ctx.author.id, active_boosts=boosts)
 
         if won:
-            winnings = int(bet * multiplier) - bet
+            winnings = int(bet_amount * multiplier) - bet_amount
             db.add_balance(ctx.author.id, winnings, "roulette_win", f"Roulette {result}")
-            outcome = f"🎉 MENANG x{multiplier}! +**{winnings + bet:,}** 🪙"
+            outcome = f"🎉 MENANG x{multiplier}! +**{winnings + bet_amount:,}** 🪙"
             embed_color = discord.Color.green()
         else:
-            db.add_balance(ctx.author.id, -bet, "roulette_lose", f"Roulette {result}")
-            outcome = f"💀 KALAH! -**{bet:,}** 🪙"
+            db.add_balance(ctx.author.id, -bet_amount, "roulette_lose", f"Roulette {result}")
+            outcome = f"💀 KALAH! -**{bet_amount:,}** 🪙"
             embed_color = discord.Color.red()
 
         user = db.get_user(ctx.author.id)
@@ -345,19 +378,9 @@ class Casino(commands.Cog):
     async def blackjack(self, ctx: commands.Context, bet: str):
         """Main blackjack dengan tombol interaktif."""
         user = db.get_user(ctx.author.id)
-        bet_input = str(bet).strip().lower()
-
-        if bet_input in ("all", "semua", "a"):
-            bet_amount = min(user["balance"], 250000)
-        else:
-            try:
-                bet_amount = int(bet_input)
-            except ValueError:
-                await ctx.send("❌ Gunakan angka, atau `all` (maks **250.000** 🪙).")
-                return
-
-        if bet_amount > 250000:
-            await ctx.send("❌ Maksimal taruhan untuk `all` adalah **250.000** 🪙.")
+        bet_amount, error = self._resolve_bet_value(user, bet, max_all=250000)
+        if error:
+            await ctx.send(error)
             return
 
         error = self._validate_bet(user, bet_amount)
