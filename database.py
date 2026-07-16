@@ -24,6 +24,7 @@ def _migrate(conn: sqlite3.Connection):
         "rob_success": "INTEGER NOT NULL DEFAULT 0",
         "rob_fail": "INTEGER NOT NULL DEFAULT 0",
         "robbed_count": "INTEGER NOT NULL DEFAULT 0",
+        "last_weekly": "REAL DEFAULT 0",
     }
     for col, typedef in migrations.items():
         if col not in columns:
@@ -41,6 +42,7 @@ def init_db():
                 work_count INTEGER NOT NULL DEFAULT 0,
                 last_work REAL DEFAULT 0,
                 last_daily REAL DEFAULT 0,
+                last_weekly REAL DEFAULT 0,
                 last_rob REAL DEFAULT 0,
                 rob_success INTEGER NOT NULL DEFAULT 0,
                 rob_fail INTEGER NOT NULL DEFAULT 0,
@@ -90,6 +92,7 @@ def get_user(user_id: int) -> dict:
             "work_count": row["work_count"] if "work_count" in row.keys() else 0,
             "last_work": row["last_work"],
             "last_daily": row["last_daily"],
+            "last_weekly": row["last_weekly"] if "last_weekly" in row.keys() else 0,
             "last_rob": row["last_rob"] if "last_rob" in row.keys() else 0,
             "rob_success": row["rob_success"] if "rob_success" in row.keys() else 0,
             "rob_fail": row["rob_fail"] if "rob_fail" in row.keys() else 0,

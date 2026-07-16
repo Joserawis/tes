@@ -1,3 +1,4 @@
+import asyncio
 import random
 
 import discord
@@ -25,6 +26,27 @@ def consume_lucky(user: dict) -> dict:
     return boosts
 
 
+class BlackjackView(discord.ui.View):
+    def __init__(self, cog: "Casino", user_id: int):
+        super().__init__(timeout=None)
+        self.cog = cog
+        self.user_id = user_id
+
+    @discord.ui.button(label="🃏 Ambil kartu", style=discord.ButtonStyle.success, emoji="🃏")
+    async def hit_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("❌ Tombol ini milik game orang lain.", ephemeral=True)
+            return
+        await self.cog._handle_blackjack_button(interaction, "hit")
+
+    @discord.ui.button(label="🛑 Stand", style=discord.ButtonStyle.danger, emoji="🛑")
+    async def stand_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("❌ Tombol ini milik game orang lain.", ephemeral=True)
+            return
+        await self.cog._handle_blackjack_button(interaction, "stand")
+
+
 class Casino(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -37,9 +59,70 @@ class Casino(commands.Cog):
             return f"❌ Saldo tidak cukup. Kamu punya **{user['balance']:,}** 🪙"
         return None
 
+    async def _animate_slot_result(self, ctx, final_embed: discord.Embed):
+        message = await ctx.send(embed=discord.Embed(
+            title="🎰 SLOT MACHINE",
+            description="🎰 Menggulung reel...",
+            color=discord.Color.blurple(),
+        ))
+        for _ in range(8):
+            spinner = [random.choice(config.SLOT_SYMBOLS) for _ in range(3)]
+            embed = discord.Embed(title="🎰 SLOT MACHINE", color=discord.Color.blurple())
+            embed.description = f"🎲 Memutar...\n```\n[ {spinner[0]} | {spinner[1]} | {spinner[2]} ]\n```"
+            await message.edit(embed=embed)
+            await asyncio.sleep(0.10)
+        await message.edit(embed=final_embed)
+
+    async def _animate_coinflip_result(self, ctx, final_embed: discord.Embed):
+        message = await ctx.send("🪙 Menggulingkan koin...")
+        for frame in ["🪙", "🔄", "🪙", "🔄", "🪙", "🔄"]:
+            await message.edit(content=f"{frame} Menggulingkan koin...")
+            await asyncio.sleep(0.15)
+        await message.edit(content=None, embed=final_embed)
+
+    def _build_blackjack_embed(self, game: dict, hide_first: bool = False, footer: str = "🃏 klik tombol di bawah"):
+        player_val = self._hand_value(game["player"])
+        embed = discord.Embed(title="🃏 BLACKJACK", color=discord.Color.dark_gold())
+        embed.add_field(name=f"Kartumu ({player_val})", value=self._format_hand(game["player"]), inline=False)
+        dealer_text = self._format_hand(game["dealer"], hide_first=hide_first)
+        dealer_label = f"Dealer ({'?' if hide_first else self._hand_value(game['dealer'])})"
+        embed.add_field(name=dealer_label, value=dealer_text, inline=False)
+        embed.add_field(name="Taruhan", value=f"{game['bet']:,} 🪙", inline=True)
+        embed.set_footer(text=footer)
+        return embed
+
+    async def _animate_blackjack_deal(self, ctx, game: dict):
+        message = await ctx.send(embed=discord.Embed(title="🃏 BLACKJACK", description="🃏 Mengocok kartu dan membagikan...", color=discord.Color.dark_gold()))
+        for text in ["🃏 Mengocok kartu...", "🎴 Membagikan kartu pertama...", "🎴 Membagikan kartu kedua...", "✨ Kartu siap!"]:
+            await message.edit(embed=discord.Embed(title="🃏 BLACKJACK", description=text, color=discord.Color.dark_gold()))
+            await asyncio.sleep(0.35)
+        view = BlackjackView(self, ctx.author.id)
+        embed = self._build_blackjack_embed(game, hide_first=True, footer="🃏 klik tombol di bawah")
+        await message.edit(embed=embed, view=view)
+        game["message_id"] = message.id
+        return message
+
+    async def _handle_blackjack_button(self, interaction: discord.Interaction, action: str):
+        game = self.active_blackjack.get(interaction.user.id)
+        if not game or game.get("message_id") != interaction.message.id:
+            await interaction.response.send_message("❌ Game blackjack ini sudah selesai atau bukan milikmu.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        if action == "hit":
+            game["player"].append(game["deck"].pop())
+            player_val = self._hand_value(game["player"])
+            if player_val > 21:
+                await self._resolve_blackjack(interaction, bust=True)
+                return
+            embed = self._build_blackjack_embed(game, hide_first=True, footer="🃏 klik tombol di bawah")
+            view = BlackjackView(self, interaction.user.id)
+            await interaction.message.edit(embed=embed, view=view)
+            return
+        await self._resolve_blackjack(interaction)
+
     @commands.hybrid_command(name="slot", aliases=["slots"])
     async def slot(self, ctx: commands.Context, bet: int):
-        """Main mesin slot."""
+        """Main mesin slot dengan animasi."""
         user = db.get_user(ctx.author.id)
         error = self._validate_bet(user, bet)
         if error:
@@ -86,11 +169,11 @@ class Casino(commands.Cog):
         if winnings > 0:
             embed.add_field(name="Kemenangan", value=f"+{winnings:,} 🪙", inline=True)
         embed.add_field(name="Saldo", value=f"{user['balance']:,} 🪙", inline=False)
-        await ctx.send(embed=embed)
+        await self._animate_slot_result(ctx, embed)
 
     @commands.hybrid_command(name="coinflip", aliases=["cf", "koin"])
     async def coinflip(self, ctx: commands.Context, bet: int, choice: str):
-        """Lempar koin — pilih kepala atau ekor."""
+        """Lempar koin — pilih kepala atau ekor dengan animasi."""
         user = db.get_user(ctx.author.id)
         error = self._validate_bet(user, bet)
         if error:
@@ -117,14 +200,21 @@ class Casino(commands.Cog):
 
         if result == player_choice:
             db.add_balance(ctx.author.id, bet, "coinflip_win", f"Coinflip: {result}")
+            title = "🎉 MENANG!"
+            color = discord.Color.green()
             msg = f"{emoji} **{result.upper()}**!\n🎉 Kamu menang **{bet:,}** 🪙!"
         else:
             db.add_balance(ctx.author.id, -bet, "coinflip_lose", f"Coinflip: {result}")
+            title = "💀 KALAH!"
+            color = discord.Color.red()
             msg = f"{emoji} **{result.upper()}**!\n💀 Kamu kalah **{bet:,}** 🪙!"
 
         user = db.get_user(ctx.author.id)
-        msg += f"\n💰 Saldo: **{user['balance']:,}** 🪙"
-        await ctx.send(msg)
+        embed = discord.Embed(title=title, color=color)
+        embed.description = msg
+        embed.add_field(name="Pilihanmu", value=player_choice.capitalize(), inline=True)
+        embed.add_field(name="Saldo", value=f"{user['balance']:,} 🪙", inline=True)
+        await self._animate_coinflip_result(ctx, embed)
 
     @commands.hybrid_command(name="roulette", aliases=["roul", "rl"])
     @app_commands.describe(
@@ -252,50 +342,45 @@ class Casino(commands.Cog):
         return ", ".join(hand)
 
     @commands.hybrid_command(name="blackjack", aliases=["bj", "21"])
-    async def blackjack(self, ctx: commands.Context, bet: int):
-        """Main blackjack."""
+    async def blackjack(self, ctx: commands.Context, bet: str):
+        """Main blackjack dengan tombol interaktif."""
         user = db.get_user(ctx.author.id)
-        error = self._validate_bet(user, bet)
+        bet_input = str(bet).strip().lower()
+
+        if bet_input in ("all", "semua", "a"):
+            bet_amount = min(user["balance"], 250000)
+        else:
+            try:
+                bet_amount = int(bet_input)
+            except ValueError:
+                await ctx.send("❌ Gunakan angka, atau `all` (maks **250.000** 🪙).")
+                return
+
+        if bet_amount > 250000:
+            await ctx.send("❌ Maksimal taruhan untuk `all` adalah **250.000** 🪙.")
+            return
+
+        error = self._validate_bet(user, bet_amount)
         if error:
             await ctx.send(error)
             return
 
         if ctx.author.id in self.active_blackjack:
-            await ctx.send("❌ Kamu sudah punya game blackjack aktif! Gunakan `/hit` atau `/stand`.")
+            await ctx.send("❌ Kamu sudah punya game blackjack aktif! Klik tombol di pesan sebelumnya.")
             return
 
         deck = self._new_deck()
         player_hand = [deck.pop(), deck.pop()]
         dealer_hand = [deck.pop(), deck.pop()]
-
-        self.active_blackjack[ctx.author.id] = {
-            "deck": deck,
-            "player": player_hand,
-            "dealer": dealer_hand,
-            "bet": bet,
-            "channel_id": ctx.channel.id,
-        }
+        game = {"deck": deck, "player": player_hand, "dealer": dealer_hand, "bet": bet_amount, "channel_id": ctx.channel.id}
+        self.active_blackjack[ctx.author.id] = game
 
         player_val = self._hand_value(player_hand)
-
         if player_val == 21:
             await self._resolve_blackjack(ctx, natural=True)
             return
 
-        embed = discord.Embed(title="🃏 BLACKJACK", color=discord.Color.dark_gold())
-        embed.add_field(
-            name=f"Kartumu ({player_val})",
-            value=self._format_hand(player_hand),
-            inline=False,
-        )
-        embed.add_field(
-            name="Dealer",
-            value=self._format_hand(dealer_hand, hide_first=True),
-            inline=False,
-        )
-        embed.add_field(name="Taruhan", value=f"{bet:,} 🪙", inline=True)
-        embed.set_footer(text="Gunakan /hit atau /stand")
-        await ctx.send(embed=embed)
+        await self._animate_blackjack_deal(ctx, game)
 
     @commands.hybrid_command(name="hit")
     async def hit(self, ctx: commands.Context):
@@ -307,23 +392,10 @@ class Casino(commands.Cog):
 
         game["player"].append(game["deck"].pop())
         player_val = self._hand_value(game["player"])
-
         if player_val > 21:
             await self._resolve_blackjack(ctx, bust=True)
             return
-
-        embed = discord.Embed(title="🃏 BLACKJACK", color=discord.Color.dark_gold())
-        embed.add_field(
-            name=f"Kartumu ({player_val})",
-            value=self._format_hand(game["player"]),
-            inline=False,
-        )
-        embed.add_field(
-            name="Dealer",
-            value=self._format_hand(game["dealer"], hide_first=True),
-            inline=False,
-        )
-        embed.set_footer(text="/hit | /stand")
+        embed = self._build_blackjack_embed(game, hide_first=True, footer="🃏 /hit | /stand")
         await ctx.send(embed=embed)
 
     @commands.hybrid_command(name="stand", aliases=["stay"])
@@ -333,11 +405,19 @@ class Casino(commands.Cog):
         if not game or game["channel_id"] != ctx.channel.id:
             await ctx.send("❌ Tidak ada game blackjack aktif.")
             return
-
         await self._resolve_blackjack(ctx)
 
     async def _resolve_blackjack(self, ctx, bust=False, natural=False):
-        game = self.active_blackjack.pop(ctx.author.id, None)
+        if isinstance(ctx, discord.Interaction):
+            user_id = ctx.user.id
+            message = ctx.message
+            target_ctx = None
+        else:
+            user_id = ctx.author.id
+            message = None
+            target_ctx = ctx
+
+        game = self.active_blackjack.pop(user_id, None)
         if not game:
             return
 
@@ -345,11 +425,9 @@ class Casino(commands.Cog):
         player_hand = game["player"]
         dealer_hand = game["dealer"]
         player_val = self._hand_value(player_hand)
-
         if not bust:
             while self._hand_value(dealer_hand) < 17:
                 dealer_hand.append(game["deck"].pop())
-
         dealer_val = self._hand_value(dealer_hand)
 
         if bust:
@@ -384,23 +462,21 @@ class Casino(commands.Cog):
             color = discord.Color.light_grey()
 
         if winnings != 0:
-            db.add_balance(ctx.author.id, winnings, f"blackjack_{outcome}", "Blackjack")
+            db.add_balance(user_id, winnings, f"blackjack_{outcome}", "Blackjack")
 
-        user = db.get_user(ctx.author.id)
+        user = db.get_user(user_id)
         embed = discord.Embed(title="🃏 BLACKJACK — HASIL", color=color)
-        embed.add_field(
-            name=f"Kartumu ({player_val})",
-            value=self._format_hand(player_hand),
-            inline=False,
-        )
-        embed.add_field(
-            name=f"Dealer ({dealer_val})",
-            value=self._format_hand(dealer_hand),
-            inline=False,
-        )
+        embed.add_field(name=f"Kartumu ({player_val})", value=self._format_hand(player_hand), inline=False)
+        embed.add_field(name=f"Dealer ({dealer_val})", value=self._format_hand(dealer_hand), inline=False)
         embed.description = result_text
         embed.add_field(name="Saldo", value=f"{user['balance']:,} 🪙", inline=False)
-        await ctx.send(embed=embed)
+        if isinstance(ctx, discord.Interaction):
+            view = BlackjackView(self, user_id)
+            for child in view.children:
+                child.disabled = True
+            await message.edit(embed=embed, view=view)
+        else:
+            await target_ctx.send(embed=embed)
 
 
 async def setup(bot: commands.Bot):

@@ -250,7 +250,7 @@ class Economy(commands.Cog):
                 f"💰 Saldo: **{new_balance:,}** 🪙"
             )
 
-    @commands.hybrid_command(name="daily", aliases=["harian"])
+    @commands.hybrid_command(name="daily", aliases=["harian", "d"])
     async def daily(self, ctx: commands.Context):
         """Klaim bonus harian."""
         user = db.get_user(ctx.author.id)
@@ -269,6 +269,28 @@ class Economy(commands.Cog):
         await ctx.send(
             f"🎁 **Daily Reward!**\n"
             f"Kamu dapat **{config.DAILY_REWARD:,}** 🪙\n"
+            f"💰 Saldo: **{new_balance:,}** 🪙"
+        )
+
+    @commands.hybrid_command(name="weekly", aliases=["mingguan", "w"])
+    async def weekly(self, ctx: commands.Context):
+        """Klaim bonus mingguan."""
+        user = db.get_user(ctx.author.id)
+        elapsed = time.time() - user.get("last_weekly", 0)
+
+        if elapsed < config.WEEKLY_COOLDOWN:
+            remaining = config.WEEKLY_COOLDOWN - elapsed
+            await ctx.send(f"⏳ Weekly sudah diklaim. Coba lagi dalam **{format_time(remaining)}**.")
+            return
+
+        db.update_user(ctx.author.id, last_weekly=time.time())
+        new_balance = db.add_balance(
+            ctx.author.id, config.WEEKLY_REWARD, "weekly", "Bonus mingguan"
+        )
+
+        await ctx.send(
+            f"🎁 **Weekly Reward!**\n"
+            f"Kamu dapat **{config.WEEKLY_REWARD:,}** 🪙\n"
             f"💰 Saldo: **{new_balance:,}** 🪙"
         )
 
@@ -329,10 +351,20 @@ class Economy(commands.Cog):
         embed.description = "\n".join(lines)
         await ctx.send(embed=embed)
 
-    @commands.hybrid_command(name="bantuan", aliases=["help", "commands", "cmd"])
+    @commands.hybrid_command(name="kira", aliases=["bot", "about"])
+    async def kira(self, ctx: commands.Context):
+        """Info bot Kira dan contoh prefix custom."""
+        prefix = db.get_guild_prefix(ctx.guild.id, config.COMMAND_PREFIX) if ctx.guild else config.COMMAND_PREFIX
+        await ctx.send(
+            f"🤖 Nama bot: **Kira**\n"
+            f"Prefix aktif: `{prefix}` atau `kira`\n"
+            f"Contoh: `kira bj 100`, `kira bj all`, `kira slot 100`"
+        )
+
+    @commands.hybrid_command(name="bantuan", aliases=["help", "commands", "cmd", "menu"])
     async def bantuan(self, ctx: commands.Context):
         """Tampilkan semua perintah bot."""
-        prefix = config.COMMAND_PREFIX
+        prefix = db.get_guild_prefix(ctx.guild.id, config.COMMAND_PREFIX) if ctx.guild else config.COMMAND_PREFIX
         embed = discord.Embed(
             title="🤖 DCBot — Daftar Perintah",
             description="Bisa pakai **slash command** `/` atau **prefix** `" + prefix + "`",
@@ -354,6 +386,11 @@ class Economy(commands.Cog):
         embed.add_field(
             name="🎰 Casino",
             value="`/slot` `/coinflip` `/roulette` `/blackjack` `/hit` `/stand`",
+            inline=False,
+        )
+        embed.add_field(
+            name="🎁 Bonus",
+            value="`/daily` `/weekly` `/kira`",
             inline=False,
         )
         embed.add_field(

@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "")
-COMMAND_PREFIX = os.getenv("COMMAND_PREFIX", "!")
+COMMAND_PREFIX = os.getenv("COMMAND_PREFIX", ".")
 
 # Admin: Discord user ID dipisah koma di .env
 # Contoh: ADMIN_IDS=123456789,987654321
@@ -13,8 +13,10 @@ ADMIN_IDS = [int(x.strip()) for x in _admin_raw.split(",") if x.strip().isdigit(
 
 STARTING_BALANCE = 500
 DAILY_REWARD = 1000
+WEEKLY_REWARD = 5000
 WORK_COOLDOWN = 30  # 30 detik
 DAILY_COOLDOWN = 86400  # 24 jam
+WEEKLY_COOLDOWN = 604800  # 7 hari
 
 ROB_COOLDOWN = 300  # 5 menit
 ROB_SUCCESS_RATE = 0.40
