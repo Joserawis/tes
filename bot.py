@@ -12,9 +12,9 @@ async def get_prefix(bot: commands.Bot, message: discord.Message):
     """Prefix dinamis: tiap server bisa punya prefix sendiri (lihat /setprefix)."""
     default = config.COMMAND_PREFIX
     if message.guild is None:
-        return commands.when_mentioned_or(default, "kira")(bot, message)
+        return commands.when_mentioned_or(default, ".")(bot, message)
     prefix = db.get_guild_prefix(message.guild.id, default)
-    return commands.when_mentioned_or(prefix, ".", "kira")(bot, message)
+    return commands.when_mentioned_or(prefix, ".")(bot, message)
 
 
 class DCBot(commands.Bot):

@@ -352,14 +352,57 @@ class Economy(commands.Cog):
         await ctx.send(embed=embed)
 
     @commands.hybrid_command(name="kira", aliases=["bot", "about"])
-    async def kira(self, ctx: commands.Context):
-        """Info bot Kira dan contoh prefix custom."""
-        prefix = db.get_guild_prefix(ctx.guild.id, config.COMMAND_PREFIX) if ctx.guild else config.COMMAND_PREFIX
-        await ctx.send(
-            f"🤖 Nama bot: **Kira**\n"
-            f"Prefix aktif: `{prefix}` atau `kira`\n"
-            f"Contoh: `kira bj 100`, `kira bj all`, `kira slot 100`"
-        )
+    async def kira(self, ctx: commands.Context, *args):
+        """Info bot Kira atau jalankan subcommand seperti `kira bj 100`."""
+        if not args:
+            prefix = db.get_guild_prefix(ctx.guild.id, config.COMMAND_PREFIX) if ctx.guild else config.COMMAND_PREFIX
+            await ctx.send(
+                f"🤖 Nama bot: **Kira**\n"
+                f"Prefix aktif: `{prefix}` atau `.`\n"
+                f"Contoh: `kira bj 100`, `kira bj all`, `kira slot 100`"
+            )
+            return
+
+        subcommand = args[0].lower()
+        casino = self.bot.get_cog("Casino")
+        if casino is None:
+            await ctx.send("❌ Modul casino belum siap.")
+            return
+
+        if subcommand in {"bj", "blackjack", "21"}:
+            if len(args) < 2:
+                await ctx.send("❌ Format: `kira bj 100` atau `kira bj all`")
+                return
+            bet = args[1]
+            await ctx.invoke(casino.blackjack, bet=bet)
+            return
+
+        if subcommand in {"slot", "slots"}:
+            if len(args) < 2:
+                await ctx.send("❌ Format: `kira slot 100`")
+                return
+            try:
+                bet = int(args[1])
+            except ValueError:
+                await ctx.send("❌ Taruhan slot harus angka.")
+                return
+            await ctx.invoke(casino.slot, bet=bet)
+            return
+
+        if subcommand in {"cf", "coinflip", "koin"}:
+            if len(args) < 3:
+                await ctx.send("❌ Format: `kira cf 100 kepala`")
+                return
+            try:
+                bet = int(args[1])
+            except ValueError:
+                await ctx.send("❌ Taruhan coinflip harus angka.")
+                return
+            choice = " ".join(args[2:])
+            await ctx.invoke(casino.coinflip, bet=bet, choice=choice)
+            return
+
+        await ctx.send("❌ Subcommand yang tersedia: `bj`, `slot`, `cf`")
 
     @commands.hybrid_command(name="bantuan", aliases=["help", "commands", "cmd", "menu"])
     async def bantuan(self, ctx: commands.Context):
